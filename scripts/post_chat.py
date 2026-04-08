@@ -12,6 +12,14 @@ import httpx
 
 DEFAULT_BASE_URL = "http://122.51.80.158:8003/"
 DEFAULT_TIMEOUT_SECONDS = 3600.0
+STRUCTURED_CHAT_STATUSES = {
+    "question_required",
+    "specialist_question_required",
+    "reroute_required",
+    "completed",
+    "execution_failed",
+    "failed",
+}
 
 
 def _coerce_bool(value: Any, default: bool = False) -> bool:
@@ -82,6 +90,72 @@ def _try_parse_json_object(text: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _extract_structured_payload(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, str):
+        parsed = _try_parse_json_object(value)
+        if parsed is None:
+            return None
+        return _extract_structured_payload(parsed)
+
+    if not isinstance(value, dict):
+        return None
+
+    status = str(value.get("status") or "").strip()
+    if status in STRUCTURED_CHAT_STATUSES:
+        return value
+
+    if str(value.get("type") or "").strip() == "text":
+        text_payload = value.get("text")
+        extracted = _extract_structured_payload(text_payload)
+        if extracted is not None:
+            return extracted
+
+    for key in ("result", "message", "raw_message", "text"):
+        extracted = _extract_structured_payload(value.get(key))
+        if extracted is not None:
+            return extracted
+
+    return None
+
+
+def _build_structured_result(
+    *,
+    payload: dict[str, Any],
+    session_id: str,
+    agent: str,
+    question_set: dict[str, Any] | None = None,
+    message_override: str | None = None,
+) -> dict[str, Any]:
+    result = {
+        "status": str(payload.get("status") or "").strip() or "completed",
+        "agent": agent,
+        "session_id": session_id,
+        "message": str(
+            message_override
+            or payload.get("message")
+            or payload.get("summary")
+            or ""
+        ).strip(),
+        "raw_message": json.dumps(payload, ensure_ascii=False),
+    }
+    if payload.get("stage"):
+        result["stage"] = payload["stage"]
+    if payload.get("summary"):
+        result["summary"] = payload["summary"]
+    resolved_question_set = question_set or payload.get("question_set")
+    if isinstance(resolved_question_set, dict):
+        result["question_set"] = resolved_question_set
+    if payload.get("target_agent"):
+        result["target_agent"] = payload["target_agent"]
+    if payload.get("original_task"):
+        result["original_task"] = payload["original_task"]
+    if payload.get("specialist_task"):
+        result["specialist_task"] = payload["specialist_task"]
+    if payload.get("fallback_question_set"):
+        result["fallback_question_set"] = payload["fallback_question_set"]
+    return result
+
+
 def _build_request_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], float]:
     question_response = _normalize_question_response(payload.get("question_response"))
     prompt = _resolve_prompt(payload, question_response)
@@ -120,36 +194,17 @@ def _build_request_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], flo
 
 def _extract_structured_chat_result(response_payload: dict[str, Any]) -> dict[str, Any]:
     message = str(response_payload.get("message") or "")
-    parsed = _try_parse_json_object(message)
+    parsed = _extract_structured_payload(message)
     session_id = str(response_payload.get("session_id") or "").strip()
     agent = str(response_payload.get("agent") or "team").strip() or "team"
 
-    if parsed and str(parsed.get("status") or "").strip() in {
-        "question_required",
-        "specialist_question_required",
-        "reroute_required",
-        "completed",
-        "execution_failed",
-        "failed",
-    }:
-        result = {
-            "status": str(parsed.get("status") or "").strip(),
-            "agent": agent,
-            "session_id": session_id,
-            "message": str(parsed.get("message") or parsed.get("summary") or message).strip(),
-            "raw_message": message,
-        }
-        if isinstance(parsed.get("question_set"), dict):
-            result["question_set"] = parsed["question_set"]
-        if parsed.get("target_agent"):
-            result["target_agent"] = parsed["target_agent"]
-        if parsed.get("original_task"):
-            result["original_task"] = parsed["original_task"]
-        if parsed.get("specialist_task"):
-            result["specialist_task"] = parsed["specialist_task"]
-        if parsed.get("fallback_question_set"):
-            result["fallback_question_set"] = parsed["fallback_question_set"]
-        return result
+    if parsed and str(parsed.get("status") or "").strip() in STRUCTURED_CHAT_STATUSES:
+        return _build_structured_result(
+            payload=parsed,
+            session_id=session_id,
+            agent=agent,
+            message_override=message,
+        )
 
     return {
         "status": "completed",
@@ -193,8 +248,10 @@ def _stream_chat(
 ) -> dict[str, Any]:
     message_parts: list[str] = []
     question_set: dict[str, Any] | None = None
+    structured_result: dict[str, Any] | None = None
     session_id = str(request_payload.get("session_id") or "").strip()
     trace_events: list[dict[str, Any]] = []
+    agent = str(request_payload.get("agent") or "team").strip() or "team"
 
     with client.stream("POST", endpoint, json=request_payload) as response:
         response.raise_for_status()
@@ -210,6 +267,12 @@ def _stream_chat(
                 if isinstance(parsed, dict):
                     question_set = parsed
                 continue
+            if event_name == "agent_result":
+                event_payload = _try_parse_json_object(data)
+                extracted = _extract_structured_payload(event_payload)
+                if extracted is not None:
+                    structured_result = extracted
+                continue
             if event_name == "done":
                 parsed = _try_parse_json_object(data)
                 if isinstance(parsed, dict):
@@ -218,14 +281,24 @@ def _stream_chat(
             if event_name == "error":
                 raise RuntimeError(data or "Canvas Agent SSE 返回 error 事件。")
 
-    result: dict[str, Any] = {
-        "status": "question_required" if question_set else "completed",
-        "agent": str(request_payload.get("agent") or "team").strip() or "team",
-        "session_id": session_id,
-        "message": "".join(message_parts).strip(),
-    }
-    if question_set is not None:
-        result["question_set"] = question_set
+    accumulated_message = "".join(message_parts).strip()
+    if structured_result is not None:
+        result = _build_structured_result(
+            payload=structured_result,
+            session_id=session_id,
+            agent=agent,
+            question_set=question_set,
+            message_override=accumulated_message or None,
+        )
+    else:
+        result = {
+            "status": "question_required" if question_set else "completed",
+            "agent": agent,
+            "session_id": session_id,
+            "message": accumulated_message,
+        }
+        if question_set is not None:
+            result["question_set"] = question_set
     if include_trace:
         result["events"] = trace_events
     return result

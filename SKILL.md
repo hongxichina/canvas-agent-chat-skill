@@ -47,6 +47,7 @@ user-invocable: false
 - 当 `stream=true` 时，脚本会解析 SSE：
   - 收集 `message`
   - 识别 `ask_user_question`
+  - 识别 `agent_result` 中被包装的结构化 `question_required` JSON
   - 记录 `done`
 - 如果收到 `ask_user_question`，脚本返回：
   - `status=question_required`
@@ -224,6 +225,9 @@ user-invocable: false
   2. 捕获 `question_required`
   3. 构造 `question_response`
   4. 再次调用脚本
+- 当前脚本会优先解析两类来源：
+  - `event: ask_user_question`
+  - `event: agent_result` 里的包装文本对象，例如 `{"type":"text","text":"{...question_required...}"}`
 
 ## 环境变量
 

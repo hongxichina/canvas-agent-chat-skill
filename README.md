@@ -33,6 +33,7 @@
 
 - 非流式：直接读取 `/chat` 最终 JSON
 - 流式：解析 SSE，并在收到 `ask_user_question` 时返回结构化问题
+- 流式模式下，也会尝试从 `agent_result` 的包装文本里提取结构化 `question_required`
 
 ## 交互问答怎么继续
 
@@ -61,6 +62,9 @@
 
 - 对可能进入多轮交互的任务，优先使用 `stream=true`
 - 对简单图片/视频生成，优先自动处理问答链，而不是把“请点击界面继续”原样转述给用户
+- 当前脚本会优先解析两类问题来源：
+  - `event: ask_user_question`
+  - `event: agent_result` 中的包装文本对象，例如 `{"type":"text","text":"{...question_required...}"}`
 
 ## 依赖
 
