@@ -34,6 +34,34 @@
 - 非流式：直接读取 `/chat` 最终 JSON
 - 流式：解析 SSE，并在收到 `ask_user_question` 时返回结构化问题
 
+## 交互问答怎么继续
+
+这是这个 skill 最容易被误用的地方。
+
+如果 Canvas Agent 返回：
+
+```json
+{
+  "status": "question_required",
+  "question_set": {
+    "question_set_id": "..."
+  }
+}
+```
+
+不要让最终用户去点网页里的表单。正确做法是：
+
+1. 保留同一个 `session_id`
+2. 根据 `question_set_id` 和当前用户意图补 `question_response.answers`
+3. 再次调用 `scripts/post_chat.py`
+
+只有在当前对话里确实推不出答案时，才继续问用户。
+
+建议：
+
+- 对可能进入多轮交互的任务，优先使用 `stream=true`
+- 对简单图片/视频生成，优先自动处理问答链，而不是把“请点击界面继续”原样转述给用户
+
 ## 依赖
 
 - Python 3.10+
@@ -154,6 +182,26 @@ python scripts/post_chat.py '{
 }'
 ```
 
+### 4. 回答推荐生图参数问题
+
+```bash
+python scripts/post_chat.py '{
+  "prompt": "画一只狗",
+  "token": "YOUR_TOKEN",
+  "base_url": "http://122.51.80.158:8003/",
+  "agent": "team",
+  "session_id": "651cd24e-25a4-43af-a84b-a2c84e51b9bd",
+  "stream": true,
+  "question_response": {
+    "question_set_id": "skills-drawing-smart-config",
+    "answers": {
+      "execution_mode": "use_recommended"
+    },
+    "original_text": "画一只狗"
+  }
+}'
+```
+
 ## `question_response` 结构
 
 推荐格式：
@@ -167,6 +215,70 @@ python scripts/post_chat.py '{
   "original_text": "继续这个创作流程"
 }
 ```
+
+## 常见 `question_set_id` 与自动回答建议
+
+### `simple-media-route`
+
+用于简单图片/视频需求的三选一路由：
+
+- `direct_generate`
+  含义：直接生成
+- `help_create`
+  含义：进入创作链
+- `find_workflow`
+  含义：先看是否有工作流
+
+对“画一只狗”“生成一张海报”“做个视频”这类明确要结果的需求，通常应自动回：
+
+```json
+{
+  "question_set_id": "simple-media-route",
+  "answers": {
+    "route_strategy": "direct_generate"
+  },
+  "original_text": "画一只狗"
+}
+```
+
+### `skills-drawing-smart-config`
+
+用于简单生图任务的推荐参数确认：
+
+- `use_recommended`
+  含义：按推荐参数直接生成
+- `use_16_9`
+  含义：改成横版 16:9
+- `customize`
+  含义：我还有补充要求
+
+如果用户没有反对推荐值，通常应自动回：
+
+```json
+{
+  "question_set_id": "skills-drawing-smart-config",
+  "answers": {
+    "execution_mode": "use_recommended"
+  },
+  "original_text": "画一只狗"
+}
+```
+
+### `skills-video-smart-config`
+
+用于简单图生视频任务的推荐参数确认，字段逻辑与 `skills-drawing-smart-config` 类似。
+
+### 其它常见表单
+
+以下表单通常应该从用户原话中抽参数后自动回填：
+
+- `skills-drawing-config`
+- `skills-video-config`
+- `image-generation-config`
+- `video-generation-config`
+- `storyboard-review`
+- `grid-images-review`
+- `video-review`
 
 ## 返回字段
 
@@ -213,6 +325,7 @@ python scripts/post_chat.py '{
 - 这是“对外复用 skill”，不是给 Canvas Agent 内部自己调用自己的包装层
 - `stream=true` 时，脚本只提取关键交互结果，不试图完整复刻前端 UI
 - `include_trace=true` 时，会额外返回原始 SSE 事件列表，方便外部调用方调试
+- 如果你拿到 `question_required`，应优先自动续调，而不是把“请点击界面继续”转给最终用户
 
 ## 适合集成到哪里
 

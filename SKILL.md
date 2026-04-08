@@ -62,6 +62,49 @@ user-invocable: false
   - `status=failed`
   - `error`
 
+## 交互问题处理规则
+
+- 对可能进入问答分支的任务，优先使用 `stream=true`。
+- 当脚本返回 `status=question_required` 时，不要要求最终用户去点击网页里的选择框。
+- 正确做法是：调用方智能体根据当前用户原始意图，构造 `question_response`，并再次调用 `scripts/post_chat.py`。
+- 二次调用时应保持：
+  - 同一个 `session_id`
+  - 同一个 `token`
+  - 同一个 `agent`
+  - `question_response.original_text` 指向原始用户任务
+- 只有在当前对话里无法安全推断答案时，才继续回到用户追问。
+
+### 常见自动回答策略
+
+#### `simple-media-route`
+
+- 用户明确要直接出图 / 出视频，例如“画一只狗”“生成一张海报”“做个视频”
+  - 传 `route_strategy=direct_generate`
+- 用户明确要先做创意、方案、分镜、脚本
+  - 传 `route_strategy=help_create`
+- 用户明确想先看是否有工作流、模板、实现链路
+  - 传 `route_strategy=find_workflow`
+
+#### `skills-drawing-smart-config`
+
+- 如果用户没有明确反对推荐参数，优先传：
+  - `execution_mode=use_recommended`
+- 如果用户明确要求横版宽图，如 `16:9`、横版海报、banner
+  - 可传 `execution_mode=use_16_9`
+- 如果用户有额外要求
+  - 传 `execution_mode=customize`
+  - 并补 `extra_requirements`
+
+#### `skills-video-smart-config`
+
+- 如果用户没有明确反对推荐参数，优先传：
+  - `execution_mode=use_recommended`
+- 如果用户明确要求横版视频
+  - 可传 `execution_mode=use_16_9`
+- 如果用户有额外镜头、风格、节奏要求
+  - 传 `execution_mode=customize`
+  - 并补 `extra_requirements`
+
 ## 输入参数
 
 - `prompt`: 当前轮用户任务
@@ -132,6 +175,55 @@ user-invocable: false
   "error": "..."
 }
 ```
+
+## 问答回填示例
+
+### 示例 1：先回答 `simple-media-route`
+
+```json
+{
+  "prompt": "画一只狗",
+  "agent": "team",
+  "session_id": "651cd24e-25a4-43af-a84b-a2c84e51b9bd",
+  "stream": true,
+  "token": "YOUR_TOKEN",
+  "question_response": {
+    "question_set_id": "simple-media-route",
+    "answers": {
+      "route_strategy": "direct_generate"
+    },
+    "original_text": "画一只狗"
+  }
+}
+```
+
+### 示例 2：再回答 `skills-drawing-smart-config`
+
+```json
+{
+  "prompt": "画一只狗",
+  "agent": "team",
+  "session_id": "651cd24e-25a4-43af-a84b-a2c84e51b9bd",
+  "stream": true,
+  "token": "YOUR_TOKEN",
+  "question_response": {
+    "question_set_id": "skills-drawing-smart-config",
+    "answers": {
+      "execution_mode": "use_recommended"
+    },
+    "original_text": "画一只狗"
+  }
+}
+```
+
+### 诊断提示
+
+- 如果你拿到的是 `status=completed`，但 `message` 里在说“请去界面点击选择框”，说明调用方没有正确继续处理问答链。
+- 正确做法不是把这句话转给最终用户，而是：
+  1. 使用 `stream=true`
+  2. 捕获 `question_required`
+  3. 构造 `question_response`
+  4. 再次调用脚本
 
 ## 环境变量
 
