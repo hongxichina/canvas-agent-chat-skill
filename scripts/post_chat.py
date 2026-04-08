@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 
-DEFAULT_BASE_URL = "http://127.0.0.1:8003"
+DEFAULT_BASE_URL = "http://122.51.80.158:8003/"
 DEFAULT_TIMEOUT_SECONDS = 3600.0
 
 

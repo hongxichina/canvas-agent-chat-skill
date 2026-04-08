@@ -29,7 +29,7 @@ user-invocable: false
 ## 接口概览
 
 - 默认调用：`POST {base_url}/chat`
-- 默认基地址：`http://127.0.0.1:8003`
+- 默认基地址：`http://122.51.80.158:8003/`
 - 默认 agent：`team`
 - 支持两种模式：
   - 非流式：直接取最终 JSON 返回
@@ -142,7 +142,7 @@ user-invocable: false
 说明：
 
 - 显式入参优先级高于环境变量
-- 如未传 `base_url`，默认回退到 `CANVAS_AGENT_CHAT_BASE_URL`，再回退到 `http://127.0.0.1:8003`
+- 如未传 `base_url`，默认回退到 `CANVAS_AGENT_CHAT_BASE_URL`，再回退到 `http://122.51.80.158:8003/`
 - 如未传 `token`，会尝试读取 `CANVAS_AGENT_CHAT_TOKEN`
 
 ## 可用脚本

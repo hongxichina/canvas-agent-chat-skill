@@ -47,10 +47,13 @@ python -m pip install httpx
 
 ## 运行前提
 
-你需要先有一个可访问的 Canvas Agent 服务，例如：
+你需要先有一个可访问的 Canvas Agent 服务。
 
-- 本地：`http://127.0.0.1:8003`
-- 远程：你自己的部署地址
+默认地址是：
+
+- `http://122.51.80.158:8003/`
+
+如果你的服务部署在别处，也可以通过 `base_url` 或环境变量覆盖。
 
 同时需要一个合法的 `/chat` token。
 
@@ -92,7 +95,7 @@ python -m pip install httpx
 python scripts/post_chat.py '{
   "prompt": "分析 template_id=xxx 的模板注释和可修改节点",
   "token": "YOUR_TOKEN",
-  "base_url": "http://127.0.0.1:8003"
+  "base_url": "http://122.51.80.158:8003/"
 }'
 ```
 
@@ -113,7 +116,7 @@ python scripts/post_chat.py '{
 python scripts/post_chat.py '{
   "prompt": "帮我做一个图生视频方案",
   "token": "YOUR_TOKEN",
-  "base_url": "http://127.0.0.1:8003",
+  "base_url": "http://122.51.80.158:8003/",
   "stream": true
 }'
 ```
@@ -139,7 +142,7 @@ python scripts/post_chat.py '{
 ```bash
 python scripts/post_chat.py '{
   "token": "YOUR_TOKEN",
-  "base_url": "http://127.0.0.1:8003",
+  "base_url": "http://122.51.80.158:8003/",
   "session_id": "8b6e0f6a-0f0d-4bb1-bf2a-53b7355f3f65",
   "question_response": {
     "question_set_id": "simple-media-route",
